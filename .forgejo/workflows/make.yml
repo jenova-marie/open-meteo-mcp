@@ -7,6 +7,8 @@ on:
 permissions:
   id-token: write # This is required for requesting the JWT
   contents: read
+env:
+  STACK: mcp
 jobs:
   docker-build-and-push:
     runs-on: builder
@@ -47,18 +49,19 @@ jobs:
           image-tag: ${{ steps.aws-env.outputs.env }}
           latest: "true"
 
-      - name: Trigger deployment
-        uses: ./.forgejo/actions/webhook
-        with:
-          webhook_url: https://webhook.rso/webhooks
-          webhook_secret: ${{ secrets.WEBHOOK_SECRET }}
-          streams: eda
-          type: deploy
-          action: deploy_container
-          service: ${{ github.event.repository.name }}
-          zone: ${{ steps.aws-env.outputs.aws-region }}
-          environment: ${{ steps.aws-env.outputs.env }}
-          instance: ${{ matrix.instance }}
+      - name: Deploy to swarm
+        run: |
+          set -euxo pipefail
+                                                                                                                        
+          eval $(ssh-agent -s)
+          echo "${{ secrets.RUNNER_SSH_PRIVATE_KEY }}" | base64 -d | ssh-add -
+
+          ssh -o StrictHostKeyChecking=no \
+              -o UserKnownHostsFile=/dev/null \
+              -o LogLevel=ERROR \
+              ec2-user@klotho.prod.rso "swarm restart ${{ env.STACK }} meteo"
+
+          eval $(ssh-agent -k)
 
       - name: Notify build failure
         if: failure()
